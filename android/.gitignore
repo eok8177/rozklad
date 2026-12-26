@@ -1,0 +1,9 @@
+build/
+dist/
+tests/build/
+signing/
+*.p12
+*.pfx
+*.jks
+*.keystore
+local.properties

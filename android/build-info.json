@@ -1,0 +1,14 @@
+{
+  "file": "rozklad-1437-v1.3.apk",
+  "size": 71265,
+  "sha256": "de2a894c22efe5898110c452a6a9229b44f8716e1e57b7a0a74ff0e4167302a6",
+  "package": "ua.rozklad.group1437",
+  "version": "1.3",
+  "versionCode": 4,
+  "minAndroid": "8.0",
+  "widgets": [
+    "Розклад занять",
+    "Світло · Черга 4"
+  ],
+  "site": "https://rozklad-143-7.eok8177.chatgpt.site/"
+}
