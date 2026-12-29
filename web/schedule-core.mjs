@@ -59,6 +59,14 @@ export function currentPeriod(schedule, now) {
   return schedule.periods.find(period => now.minutes >= timeMinutes(period.start) && now.minutes < timeMinutes(period.end)) ?? null;
 }
 
+// Distinguish a day outside the published lesson ranges from a known free day.
+export function scheduleCoversDate(schedule, date) {
+  return schedule.lessons.some(lesson =>
+    (!lesson.validFrom || date >= lesson.validFrom)
+    && (!lesson.validUntil || date <= lesson.validUntil)
+  );
+}
+
 export function lessonsForDate(schedule, date) {
   const day = new Date(dateStamp(date)).getUTCDay();
   const week = academicWeek(date, schedule.rotation);

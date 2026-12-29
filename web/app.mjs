@@ -1,6 +1,6 @@
 import {
   DAYS, SHORT_DAYS, zonedNow, dateStamp, addDays, mondayOf, academicWeek,
-  timeMinutes, currentPeriod, currentLesson, nextLesson, lessonsForDate, locationForDate, validateSchedule,
+  timeMinutes, currentPeriod, currentLesson, nextLesson, lessonsForDate, locationForDate, scheduleCoversDate, validateSchedule,
 } from './schedule-core.mjs';
 
 const $ = selector => document.querySelector(selector);
@@ -89,11 +89,23 @@ function lessonCountLabel(count) {
   return `${count} пар`;
 }
 
+function unknownScheduleMarkup() {
+  return `<div class="no-lessons">${restIcon}<h4>Розклад ще не підтверджено</h4><p>Осінній розклад завершено. Новий розклад групи не додано; сесію та перездачі перевіряй окремо.</p></div>`;
+}
+
+function coveredPeriod() {
+  return scheduleCoversDate(schedule, now.date) ? currentPeriod(schedule, now) : null;
+}
+
 function renderWeek(dates) {
   const weekdays = dates.slice(0, 5);
+  if (weekdays.every(date => !scheduleCoversDate(schedule, date))) {
+    $('#week-view').innerHTML = unknownScheduleMarkup();
+    return;
+  }
   const entries = weekdays.map(date => lessonsForDate(schedule, date));
   const used = new Set(entries.flat().map(lesson => lesson.period));
-  const currentSlot = currentPeriod(schedule, now);
+  const currentSlot = coveredPeriod();
   if (currentSlot && now.day >= 1 && now.day <= 5 && mondayOf(now.date) === displayMonday) used.add(currentSlot.number);
   const periods = schedule.periods.filter(period => used.has(period.number));
   let grid = '<div class="week-grid" role="table" aria-label="Тижневий розклад групи 143(7)"><div class="grid-row" role="row"><div class="grid-corner" role="columnheader">Час</div>';
@@ -107,7 +119,8 @@ function renderWeek(dates) {
     for (let index = 0; index < 5; index++) {
       const date = weekdays[index];
       const lesson = entries[index].find(item => item.period === period.number);
-      grid += `<div class="grid-cell${date === now.date ? ' is-today' : ''}" data-cell-date="${date}" data-cell-period="${period.number}" role="cell" aria-label="${escape(DAYS[index + 1])}, ${period.number} пара">${lesson ? lessonCard(lesson, date) : `<div class="empty-cell" aria-label="Вільна пара" data-empty-date="${date}" data-empty-period="${period.number}">·</div>`}</div>`;
+      const known = scheduleCoversDate(schedule, date);
+      grid += `<div class="grid-cell${date === now.date ? ' is-today' : ''}" data-cell-date="${date}" data-cell-period="${period.number}" role="cell" aria-label="${escape(DAYS[index + 1])}, ${period.number} пара">${lesson ? lessonCard(lesson, date) : !known ? `<div class="empty-cell" aria-label="Розклад не підтверджено">?</div>` : `<div class="empty-cell" aria-label="Вільна пара" data-empty-date="${date}" data-empty-period="${period.number}">·</div>`}</div>`;
     }
     grid += '</div>';
   }
@@ -115,7 +128,7 @@ function renderWeek(dates) {
   let mobile = '<div class="mobile-week">';
   for (let index = 0; index < 5; index++) {
     const date = weekdays[index];
-    mobile += `<section class="mobile-day${date === now.date ? ' is-today' : ''}"><div class="mobile-day-header"><h3>${DAYS[index + 1]}${date === now.date ? ' · Сьогодні' : ''}</h3><span>${formatDate(date)}</span></div>${entries[index].map(lesson => dayLesson(lesson, date)).join('') || '<p class="no-lessons">Занять немає</p>'}</section>`;
+    mobile += `<section class="mobile-day${date === now.date ? ' is-today' : ''}"><div class="mobile-day-header"><h3>${DAYS[index + 1]}${date === now.date ? ' · Сьогодні' : ''}</h3><span>${formatDate(date)}</span></div>${entries[index].map(lesson => dayLesson(lesson, date)).join('') || (scheduleCoversDate(schedule, date) ? '<p class="no-lessons">Занять немає</p>' : unknownScheduleMarkup())}</section>`;
   }
   $('#week-view').innerHTML = grid + mobile + '</div>';
 }
@@ -139,6 +152,8 @@ function renderDay(dates) {
       }
       html += dayLesson(lesson, date);
     });
+  } else if (!scheduleCoversDate(schedule, date)) {
+    html += unknownScheduleMarkup();
   } else {
     html += `<div class="no-lessons">${restIcon}<h4>${day === 0 || day === 6 ? 'Вихідний день' : 'День без занять'}</h4><p>У розкладі на цей день пар немає.</p></div>`;
   }
@@ -152,11 +167,12 @@ function render() {
   const actualWeek = academicWeek(now.date, schedule.rotation);
   const focused = document.activeElement?.getAttribute('data-day-index');
   $('#week-range').textContent = dateFormat({ day: 'numeric', month: 'long', year: 'numeric' }).formatRange(new Date(dateStamp(dates[0])), new Date(dateStamp(dates[6]))).replace(/\sр\.$/, '');
-  $('#lesson-count').textContent = lessonCountLabel(weekCount(dates));
+  const coveredDays = dates.slice(0, 5).filter(date => scheduleCoversDate(schedule, date)).length;
+  $('#lesson-count').textContent = coveredDays === 0 ? 'Не підтверджено' : coveredDays < 5 ? `${lessonCountLabel(weekCount(dates))} · частково` : lessonCountLabel(weekCount(dates));
   $$('[data-week]').forEach(button => {
     button.setAttribute('aria-pressed', String(Number(button.dataset.week) === selectedWeek));
-    button.querySelector('.actual-indicator').hidden = Number(button.dataset.week) !== actualWeek;
-    button.title = Number(button.dataset.week) === actualWeek ? 'Поточний навчальний тиждень' : 'Переглянути інший навчальний тиждень';
+    button.querySelector('.actual-indicator').hidden = !scheduleCoversDate(schedule, now.date) || Number(button.dataset.week) !== actualWeek;
+    button.title = scheduleCoversDate(schedule, now.date) && Number(button.dataset.week) === actualWeek ? 'Поточний навчальний тиждень' : 'Переглянути інший навчальний тиждень';
   });
   $$('[data-view]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.view === view)));
   renderWeek(dates);
@@ -164,7 +180,7 @@ function render() {
   $('#week-view').hidden = view !== 'week';
   $('#day-view').hidden = view !== 'day';
   if (focused !== null && focused !== undefined && view === 'day') $(`[data-day-index="${focused}"]`)?.focus({ preventScroll: true });
-  lastStructureKey = `${now.date}:${mondayOf(now.date) === displayMonday ? currentPeriod(schedule, now)?.number ?? '-' : '-'}`;
+  lastStructureKey = `${now.date}:${mondayOf(now.date) === displayMonday ? coveredPeriod()?.number ?? '-' : '-'}`;
   updateLive();
 }
 
@@ -172,9 +188,11 @@ function updateLive() {
   if (!schedule) return;
   const actualWeek = academicWeek(now.date, schedule.rotation);
   $('#today-date').textContent = `${DAYS[now.day]}, ${formatDate(now.date, { day: 'numeric', month: 'long', year: 'numeric' }).replace(/\sр\.$/, '')}`;
-  $('#current-week').textContent = `${actualWeek}-й тиждень зараз`;
+  const knownToday = scheduleCoversDate(schedule, now.date);
+  $('#current-week').textContent = knownToday ? `${actualWeek}-й тиждень зараз` : 'Без розкладу';
+  $('.semester').textContent = knownToday ? 'Осінній семестр 2026' : 'Новий розклад очікується';
   const active = currentLesson(schedule, now);
-  const period = currentPeriod(schedule, now);
+  const period = coveredPeriod();
   const upcoming = nextLesson(schedule, now);
   const cardTarget = active ?? upcoming;
   const todayLessons = lessonsForDate(schedule, now.date);
@@ -193,7 +211,10 @@ function updateLive() {
   } else {
     $('#now-label').textContent = 'ЗАРАЗ';
     $('#now-period').textContent = DAYS[now.day];
-    if (now.day === 0 || now.day === 6) {
+    if (!knownToday) {
+      $('#now-title').textContent = 'Розклад ще не підтверджено';
+      $('#now-detail').textContent = 'Осінній розклад завершено. Новий розклад групи ще не додано.';
+    } else if (now.day === 0 || now.day === 6) {
       $('#now-title').textContent = 'Сьогодні вихідний';
       $('#now-detail').textContent = 'Можна відпочити й набратися сил на новий тиждень.';
     } else if (!todayLessons.length) {
@@ -218,7 +239,7 @@ function updateLive() {
   $('#next-caption').textContent = active ? 'ДАЛІ ЗА РОЗКЛАДОМ' : 'НАСТУПНА ПАРА';
   $('#next-detail').textContent = upcoming
     ? `${upcoming.date === now.date ? 'Сьогодні' : `${SHORT_DAYS[new Date(dateStamp(upcoming.date)).getUTCDay()]}, ${formatDate(upcoming.date)}`} · ${upcoming.period.start} · ${upcoming.lesson.subject}`
-    : 'Найближчих занять у розкладі немає.';
+    : knownToday ? 'Найближчих занять у розкладі немає.' : 'Чекаємо на підтверджений розклад нового семестру.';
   let progress = 0;
   if (active) progress = Math.min(100, Math.max(0, (now.minutes + now.seconds / 60 - timeMinutes(active.period.start)) / (timeMinutes(active.period.end) - timeMinutes(active.period.start)) * 100));
   $('#now-progress span').style.width = `${progress}%`;
@@ -460,7 +481,7 @@ function tick() {
     displayMonday = mondayOf(now.date);
     selectedDay = (now.day + 6) % 7;
   }
-  const structureKey = `${now.date}:${mondayOf(now.date) === displayMonday ? currentPeriod(schedule, now)?.number ?? '-' : '-'}`;
+  const structureKey = `${now.date}:${mondayOf(now.date) === displayMonday ? coveredPeriod()?.number ?? '-' : '-'}`;
   if (structureKey !== lastStructureKey) render();
   else updateLive();
 }

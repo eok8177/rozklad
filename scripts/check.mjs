@@ -3,7 +3,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import {
   zonedNow, mondayOf, academicWeek, currentPeriod, currentLesson,
-  nextLesson, lessonsForDate, locationForDate, validateSchedule,
+  nextLesson, lessonsForDate, locationForDate, scheduleCoversDate, validateSchedule,
 } from '../web/schedule-core.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -30,6 +30,22 @@ check('Anchor, partial first week and Monday boundary', () => {
 check('Rotation continues across December and January', () => {
   assert.equal(academicWeek('2026-12-31', schedule.rotation), academicWeek('2027-01-01', schedule.rotation));
   assert.notEqual(academicWeek('2027-01-03', schedule.rotation), academicWeek('2027-01-04', schedule.rotation));
+});
+check('Autumn lesson validity ends inclusively on January 1', () => {
+  assert.equal(schedule.lessons.length, 21);
+  assert.ok(schedule.lessons.every(lesson => lesson.validUntil === '2027-01-01'));
+  assert.equal(scheduleCoversDate(schedule, '2027-01-01'), true);
+  assert.ok(lessonsForDate(schedule, '2027-01-01').length > 0);
+  for (const date of ['2027-01-02', '2027-01-04', '2027-01-11', '2027-01-18', '2027-01-25', '2027-01-31', '2027-02-01']) {
+    assert.equal(scheduleCoversDate(schedule, date), false, date);
+    assert.deepEqual(lessonsForDate(schedule, date), [], date);
+    const now = localNow(`${date}T08:20:00+02:00`);
+    assert.equal(currentLesson(schedule, now), null, date);
+    assert.equal(nextLesson(schedule, now), null, date);
+  }
+  assert.equal(scheduleCoversDate(schedule, '2026-12-27'), true);
+  assert.deepEqual(lessonsForDate(schedule, '2026-12-27'), []);
+  assert.equal(nextLesson(schedule, localNow('2027-01-01T23:00:00+02:00')), null);
 });
 check('Every period includes its start, excludes its end', () => {
   for (const period of schedule.periods) {
